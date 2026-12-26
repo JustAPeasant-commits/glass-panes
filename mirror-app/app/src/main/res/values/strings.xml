@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Mirror Kiosk</string>
+    <string name="app_name">Mirror Kiosk (gesture fork)</string>
     <!-- launch screen messages (shown under the Glass Panes boot animation) -->
     <string name="splash_starting">Starting up…</string>
     <string name="voice_listening">Listening…</string>

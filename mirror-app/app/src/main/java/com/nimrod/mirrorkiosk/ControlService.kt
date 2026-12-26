@@ -664,6 +664,13 @@ class ControlService : Service() {
                     // the black box, numbers only: what the swipe detector was given (from=N: 1500 rows from row N) and what became of each stroke
                     path == "/gesture/looks" -> reply(s, 200, Gestures.looksJson(params(query)["from"]?.toLongOrNull() ?: 0L))
                     path == "/gesture/strokes" -> reply(s, 200, Gestures.strokesJson())
+                    // fork: the research recorder (Research.kt). on=1|0 switches it; /gesture/rich?from=N reads its rows
+                    path == "/gesture/research" -> {
+                        val on = params(query)["on"]
+                        if (on != null && on != "0" && on != "1") reply(s, 400, "{\"ok\":false,\"error\":\"on must be 0 or 1\"}")
+                        else { if (on != null) Research.set(this, on == "1"); reply(s, 200, "{\"ok\":true,\"on\":${Research.on}}") }
+                    }
+                    path == "/gesture/rich" -> reply(s, 200, Research.json(params(query)["from"]?.toLongOrNull() ?: 0L))
                     path == "/gesture/tune" -> {
                         // arms=0|1, hands=0|1, sensitivity=low|normal|high, rot=0|90|180|270 (how the camera picture is turned), mirror=0|1
                         val q = params(query)

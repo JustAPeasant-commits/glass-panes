@@ -167,6 +167,7 @@ object Gestures {
         val use = maxOf(thr, floor)
         val look = MotionFeatures.compare(before, grid, use, mask = mask)
         if (look.changed == 0) noise = if (noise == 0) look.noise else (noise * 15 + look.noise) / 16
+        Research.look(ctx, y, w, h, rot, now, before, grid, use, mask)
         val pos = SwipeLogic.sideways(look.cx, look.cy, rot)
         val up = SwipeLogic.vertical(look.cx, look.cy, rot)
         val (lo, hi, tall) = SwipeLogic.spread(look.minX, look.maxX, look.minY, look.maxY, rot) ?: Triple(pos, pos, false)

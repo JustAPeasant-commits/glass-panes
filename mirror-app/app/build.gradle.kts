@@ -24,7 +24,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.nimrod.mirrorkiosk"
+        applicationId = "com.nimrod.mirrorkiosk.fork"   // fork: installs beside the built-in app (Ben's gesture-engine work)
         minSdk = 23          // the mirror runs Android 6.0.1 (API 23)
         targetSdk = 23       // keeps old-Android behavior: permissions granted at install, plain HTTP allowed
         // The app's version is its OWN, separate from the Home Assistant integration's (see CONTRIBUTING.md). Raise it only when the
