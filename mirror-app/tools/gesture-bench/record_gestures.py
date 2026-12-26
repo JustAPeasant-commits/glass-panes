@@ -38,7 +38,7 @@ def get(path, key):
 def main():
     name = sys.argv[1] if len(sys.argv) > 1 else time.strftime("rec-%Y%m%d-%H%M%S")
     minutes = float(sys.argv[2]) if len(sys.argv) > 2 else 3
-    key = find_key(json.load(open(STORE, encoding="utf-8")))
+    key = find_key(json.load(open(STORE, encoding="utf-8")).get("data"))
     if not key:
         sys.exit("mirror key not found in " + STORE)
     os.makedirs(OUTDIR, exist_ok=True)
