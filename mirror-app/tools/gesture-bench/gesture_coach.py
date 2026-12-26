@@ -17,7 +17,9 @@ OUTDIR = os.path.join(WORKBENCH, "mirror-panes", "recordings")
 PHASES = [("left", 60, "Swipe toward YOUR LEFT", "about 10 times, natural swipe, pause 2 s between"),
           ("right", 60, "Swipe toward YOUR RIGHT", "about 10 times, natural swipe, pause 2 s between"),
           ("none", 60, "Do NOT swipe", "move around normally: walk past, step in and out, reach, talk with your hands"),
-          ("mix", 60, "Mix it up", "left and right in any order, any speed")]
+          ("emperor", 60, "Emperor sign", "forearm up beside your head, two fingers up, then twist the wrist; about 8 times, rest between"),
+          ("hand_none", 45, "Hands up, no sign", "raise a hand, wave, scratch your head, open hand, fist: anything but the sign"),
+          ("mix", 60, "Mix it up", "left, right and the emperor sign in any order")]
 
 
 def find_key(o):

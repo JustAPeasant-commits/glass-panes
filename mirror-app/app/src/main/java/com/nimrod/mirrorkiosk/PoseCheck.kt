@@ -106,7 +106,7 @@ object PoseCheck {
     /** Research recorder (Research.kt): a whole-picture look whenever the worker is free, so body points keep coming. */
     fun research(ctx: Context, nv21: ByteArray, w: Int, h: Int, rot: Int) {
         if (interp == null) { warm(ctx); return }
-        submit(nv21, w, h, rot)
+        submit(nv21, w, h, rot, hands = ctx.applicationContext)
     }
 
     /** Let go of the model (the setting was switched off, or memory is short). */
@@ -141,7 +141,8 @@ object PoseCheck {
      *  bigger than in the whole picture, which is what steadies the hands. Null = the whole picture. */
     private var followCrop: PoseLogic.Crop? = null
 
-    private fun submit(nv21: ByteArray, w: Int, h: Int, rot: Int, area: Area? = null, zoom: Boolean = false): Future<PoseLogic.Shoulders?>? {
+    private fun submit(nv21: ByteArray, w: Int, h: Int, rot: Int, area: Area? = null, zoom: Boolean = false,
+                       hands: Context? = null): Future<PoseLogic.Shoulders?>? {
         synchronized(this) {
             if (interp == null) return null
             if (running?.isDone == false) return running
@@ -152,6 +153,8 @@ object PoseCheck {
                 val s = if (zoom) look(copy, w, h, rot, followCrop).also { followCrop = PoseLogic.nextCrop(lastPose, followCrop) } else look(copy, w, h, rot)
                 // a look judged against the swipe area also says whether someone is standing still there
                 if (area != null) synchronized(this) { arming.look(Kiosk.mono(), s, area.need, area.lo, area.hi) }
+                // research recorder: finger points for a raised hand, from the same frame
+                if (hands != null) lastPose?.let { p -> try { HandCheck.look(hands, copy, w, h, rot, p) } catch (e: Throwable) { } }
                 s
             }
             running = job
