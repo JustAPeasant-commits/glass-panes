@@ -58,6 +58,9 @@ class State:
     strokes_seen = 0
     events = []        # last stroke results for the page
     saved = None
+    rich_on = False
+    rich_next = 0
+    rich = []          # [label, t_ms, mask, pose?] from the fork's /gesture/rich
 
 
 S = State()
@@ -76,6 +79,12 @@ def poller(name):
     first = mget("/gesture/looks?from=0")
     S.nxt = first.get("total", first.get("next", 0))
     S.columns = first.get("columns")
+    try:  # the gesture fork's research recorder (body points + motion mask); the built-in app answers 404
+        mget("/gesture/research?on=1")
+        S.rich_next = mget("/gesture/rich?from=0").get("total", 0)
+        S.rich_on = True
+    except Exception:
+        S.rich_on = False
     try:
         S.strokes_seen = max([x.get("t_ms", 0) for x in mget("/gesture/strokes").get("strokes", [])] or [0])
     except Exception:
@@ -89,6 +98,11 @@ def poller(name):
             got = page.get("rows", [])
             S.nxt = page.get("next", S.nxt)
             st = mget("/gesture/strokes").get("strokes", [])
+            if S.rich_on:
+                rp = mget(f"/gesture/rich?from={S.rich_next}")
+                S.rich_next = rp.get("next", S.rich_next)
+                for r in rp.get("rows", []):
+                    S.rich.append([label] + r)
         except Exception as ex:
             got, st = [], []
             print("poll error:", ex, flush=True)
@@ -103,7 +117,12 @@ def poller(name):
         if label is None:
             break
     out = {"name": name, "note": os.environ.get("GP_NOTE", ""), "phases": PHASES, "columns": ["label", "wall_ms"] + (S.columns or []),
-           "rows": S.rows, "strokes": mget("/gesture/strokes"), "gesture": mget("/gesture")}
+           "rows": S.rows, "rich": S.rich, "strokes": mget("/gesture/strokes"), "gesture": mget("/gesture")}
+    if S.rich_on:
+        try:
+            mget("/gesture/research?on=0")
+        except Exception:
+            pass
     os.makedirs(OUTDIR, exist_ok=True)
     path = os.path.join(OUTDIR, name + ".json")
     json.dump(out, open(path, "w", encoding="utf-8"))
