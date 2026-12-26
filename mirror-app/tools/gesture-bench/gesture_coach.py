@@ -1,0 +1,178 @@
+r"""Gesture coach: a live page for recording swipes at the mirror, numbers only.
+
+Run on the PC that can reach the mirror:  python gesture_coach.py [name] [port]
+Open http://<this PC's IP>:<port>/ on a laptop or phone. Press Start: it walks through timed phases,
+shows where the camera sees motion, flashes each stroke the mirror's current engine counted or turned
+away (with the reason), and saves every look with its phase label to mirror-panes\recordings\<name>.json.
+The mirror key is read from Home Assistant's .storage over Samba, kept in this process, never sent to the page.
+"""
+import json, os, sys, threading, time, urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+MIRROR = "http://192.168.1.181:8099"
+STORE = r"\\HOMEASSISTANT\config\.storage\glass_panes.displays"
+HERE = os.path.dirname(os.path.abspath(__file__))
+WORKBENCH = os.environ.get("GP_WORKBENCH", os.path.join(HERE, ".."))
+OUTDIR = os.path.join(WORKBENCH, "mirror-panes", "recordings")
+PHASES = [("left", 60, "Swipe toward YOUR LEFT", "about 10 times, natural swipe, pause 2 s between"),
+          ("right", 60, "Swipe toward YOUR RIGHT", "about 10 times, natural swipe, pause 2 s between"),
+          ("none", 60, "Do NOT swipe", "move around normally: walk past, step in and out, reach, talk with your hands"),
+          ("mix", 60, "Mix it up", "left and right in any order, any speed")]
+
+
+def find_key(o):
+    if isinstance(o, dict):
+        if "192.168.1.181" in json.dumps(o) and isinstance(o.get("key"), str) and o["key"]:
+            return o["key"]
+        for v in o.values():
+            k = find_key(v)
+            if k:
+                return k
+    elif isinstance(o, list):
+        for v in o:
+            k = find_key(v)
+            if k:
+                return k
+    return None
+
+
+KEY = find_key(json.load(open(STORE, encoding="utf-8")).get("data"))
+if not KEY:
+    sys.exit("mirror key not found")
+
+
+def mget(path):
+    r = urllib.request.Request(MIRROR + path, headers={"X-Glass-Panes-Key": KEY})
+    with urllib.request.urlopen(r, timeout=8) as resp:
+        return json.loads(resp.read().decode())
+
+
+class State:
+    lock = threading.Lock()
+    running = False
+    t0 = 0.0
+    nxt = 0
+    columns = None
+    rows = []          # [label, wall_ms, *row]
+    recent = []        # last rows for the live bar
+    strokes_seen = 0
+    events = []        # last stroke results for the page
+    saved = None
+
+
+S = State()
+
+
+def phase_at(t):
+    acc = 0
+    for name, secs, title, hint in PHASES:
+        if t < acc + secs:
+            return name, title, hint, acc + secs - t
+        acc += secs
+    return None, "Done", "saving the recording", 0
+
+
+def poller(name):
+    first = mget("/gesture/looks?from=0")
+    S.nxt = first.get("total", first.get("next", 0))
+    S.columns = first.get("columns")
+    try:
+        S.strokes_seen = max([x.get("t_ms", 0) for x in mget("/gesture/strokes").get("strokes", [])] or [0])
+    except Exception:
+        S.strokes_seen = 0
+    while True:
+        time.sleep(0.5)
+        t = time.time() - S.t0
+        label = phase_at(t)[0]
+        try:
+            page = mget(f"/gesture/looks?from={S.nxt}")
+            got = page.get("rows", [])
+            S.nxt = page.get("next", S.nxt)
+            st = mget("/gesture/strokes").get("strokes", [])
+        except Exception as ex:
+            got, st = [], []
+            print("poll error:", ex, flush=True)
+        with S.lock:
+            for r in got:
+                S.rows.append([label, int(time.time() * 1000)] + r)
+            S.recent = (S.recent + got)[-60:]
+            new = [x for x in st if x.get("t_ms", 0) > S.strokes_seen and x.get("detector") != "up_down"]
+            S.events = (S.events + new)[-12:]
+            if st:
+                S.strokes_seen = max(S.strokes_seen, max(x.get("t_ms", 0) for x in st))
+        if label is None:
+            break
+    out = {"name": name, "note": os.environ.get("GP_NOTE", ""), "phases": PHASES, "columns": ["label", "wall_ms"] + (S.columns or []),
+           "rows": S.rows, "strokes": mget("/gesture/strokes"), "gesture": mget("/gesture")}
+    os.makedirs(OUTDIR, exist_ok=True)
+    path = os.path.join(OUTDIR, name + ".json")
+    json.dump(out, open(path, "w", encoding="utf-8"))
+    S.saved = path
+    S.running = False
+    print("WROTE", path, len(S.rows), "looks", flush=True)
+
+
+PAGE = """<!doctype html><html><head><meta name=viewport content="width=device-width,initial-scale=1"><title>Gesture coach</title>
+<style>body{background:#000;color:#fff;font:18px system-ui;margin:0;padding:24px}#t{font-size:64px;font-weight:200}#h{color:#9a9a9a}
+#c{font-size:96px;font-weight:200;color:#c9b37e}#bar{position:relative;height:60px;background:#111;margin:24px 0;border:1px solid #333}
+#m{position:absolute;top:0;bottom:0;background:#c9b37e88}#p{position:absolute;top:0;bottom:0;width:4px;background:#fff}
+#ev div{padding:4px 0;border-bottom:1px solid #222}.ok{color:#7fd17f}.no{color:#e08080}button{font-size:28px;padding:12px 32px}</style></head>
+<body><div id=t>Ready</div><div id=h>Stand where you use the mirror, then press Start.</div><div id=c></div>
+<div id=bar><div id=m></div><div id=p></div></div><div id=s></div><button id=go>Start</button><div id=ev></div>
+<script>
+const $=id=>document.getElementById(id);
+$('go').addEventListener('click',()=>{fetch('/start',{method:'POST'});$('go').style.display='none'});
+async function tick(){try{const r=await fetch('/state');const s=await r.json();
+$('t').textContent=s.title;$('h').textContent=s.hint;$('c').textContent=s.running?Math.ceil(s.left)+' s':'';
+const L=s.look;if(L&&L.pos>=0){$('m').style.left=(L.lo/10)+'%';$('m').style.width=Math.max(0.5,(L.hi-L.lo)/10)+'%';$('p').style.left=(L.pos/10)+'%'}else{$('m').style.width='0'}
+$('s').textContent=s.running?('looks recorded: '+s.n):(s.saved?('Saved: '+s.saved):'');
+const ev=$('ev');ev.textContent='';for(const e of s.events.slice().reverse()){const d=document.createElement('div');
+d.className=e.result==='swipe'?'ok':'no';d.textContent=(e.result==='swipe'?'COUNTED ':'rejected: '+e.result+'  ')+(e.dir>0?'→':'←')+'  travel '+e.travel+'/1000  '+e.dur_ms+' ms';ev.appendChild(d)}}catch(x){}
+setTimeout(tick,250)}tick();
+</script></body></html>"""
+
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def send(self, code, body, ctype):
+        b = body.encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def do_GET(self):
+        if self.path == "/":
+            return self.send(200, PAGE, "text/html; charset=utf-8")
+        if self.path == "/state":
+            with S.lock:
+                t = time.time() - S.t0 if S.running else 0
+                name, title, hint, left = phase_at(t) if S.running else (None, "Ready" if not S.saved else "Done", "", 0)
+                cols = S.columns or []
+                look = None
+                if S.recent and "pos" in cols:
+                    r = S.recent[-1]
+                    look = {"pos": r[cols.index("pos")], "lo": r[cols.index("lo")], "hi": r[cols.index("hi")]}
+                ev = [{"result": e.get("result"), "dir": e.get("dir", 0), "travel": e.get("travel", 0),
+                       "dur_ms": e.get("ms", 0)} for e in S.events]
+                body = {"running": S.running, "title": title, "hint": hint, "left": left, "look": look,
+                        "n": len(S.rows), "events": ev, "saved": S.saved}
+            return self.send(200, json.dumps(body), "application/json")
+        self.send(404, "not found", "text/plain")
+
+    def do_POST(self):
+        if self.path == "/start" and not S.running:
+            S.running = True
+            S.t0 = time.time()
+            threading.Thread(target=poller, args=(NAME,), daemon=True).start()
+        self.send(200, "{}", "application/json")
+
+
+if __name__ == "__main__":
+    NAME = sys.argv[1] if len(sys.argv) > 1 else time.strftime("coach-%Y%m%d-%H%M%S")
+    port = int(sys.argv[2]) if len(sys.argv) > 2 else 8765
+    print(f"Gesture coach on port {port}; recording name '{NAME}'", flush=True)
+    ThreadingHTTPServer(("0.0.0.0", port), H).serve_forever()
