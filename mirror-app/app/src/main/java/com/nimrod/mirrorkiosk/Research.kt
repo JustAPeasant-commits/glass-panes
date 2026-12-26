@@ -8,8 +8,8 @@ import android.content.Context
  * While on (GET /gesture/research?on=1), every camera look adds one row: the time, which of the 32 x 24 motion squares changed
  * (a bit mask of change only, no brightness, so no picture), and the newest body points the pose model found (17 points: upright
  * position in thousandths and score in hundredths), taken as often as the model keeps up. Rows stay in memory only, newest
- * [KEPT], read with GET /gesture/rich?from=N. A raised hand adds "hand" and its 21 finger points (HandCheck). While on, the camera
- * runs 640 wide so fingers have pixels. Turning it off frees the rows and the hand model and puts the camera size back.
+ * [KEPT], read with GET /gesture/rich?from=N. A raised hand adds "hand" and its 21 finger points (HandCheck). Turning it off frees the
+ * rows and the hand model.
  */
 object Research {
     const val KEPT = 20000
@@ -23,8 +23,7 @@ object Research {
     fun set(ctx: Context, enable: Boolean) {
         synchronized(this) { on = enable; if (!enable) { java.util.Arrays.fill(rows, null); seen = 0 } }
         if (enable) PoseCheck.warm(ctx) else HandCheck.close()
-        // fingers need more pixels than motion does: 640 wide while recording, the saved size again after
-        Presence.useWidth(ctx, if (enable) 640 else 0)
+        // (640 wide was tried for the fingers: on the tested Mirror the camera stopped sending frames at that size, Dec 26)
         Kiosk.log("gesture", "research recorder " + if (enable) "on" else "off")
     }
 
