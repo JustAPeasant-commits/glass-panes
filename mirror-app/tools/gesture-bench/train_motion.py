@@ -83,12 +83,67 @@ def halves(items):
     return [0 if t < sum(b[lab]) / 2 else 1 for lab, t, *_ in items]
 
 
+def prompted(d, lk, st, out):
+    """Score on a prompted recording: every cue has its exact GO window, so each one is a hit, a miss or a wrong direction."""
+    cols = d["columns"]
+    ti = cols.index("t_ms")
+    offset = min(r[1] - r[ti] for r in d["rows"])          # wall_ms - mirror ms; rows arrive late, so the smallest is the truest
+    cues = d["cues"]
+    def cue_of(t_mirror):
+        w = t_mirror + offset
+        for k, c in enumerate(cues):
+            if c["go_wall_ms"] - 300 <= w <= c["end_wall_ms"] + 500:
+                return k
+        return None
+    items = []
+    for s_ in st:
+        k = cue_of(s_[0]["t"])
+        items.append((k, cues[k]["cue"] if k is not None else "rest", feats(s_)))
+    print(f"strokes: {len(items)}, inside a cue window: {sum(1 for k, *_ in items if k is not None)}")
+    res = {n: {"cues": 0, "hit": 0, "wrong_dir": 0, "fired": 0} for n in ("left", "right", "emperor", "still", "decoy")}
+    rest_fired, models = 0, []
+    for fold in (0, 1):
+        tr = [(f, lab) for k, lab, f in items if (k if k is not None else hash(round(f[1], 3))) % 2 != fold]
+        sw = train_lr([f for f, _ in tr], [1 if lab in ("left", "right") else 0 for _, lab in tr])
+        lrs = [(f, lab) for f, lab in tr if lab in ("left", "right")]
+        dr = train_lr([f for f, _ in lrs], [1 if lab == "left" else 0 for _, lab in lrs]) if len(lrs) >= 6 else None
+        models.append({"swipe": sw, "left": dr})
+        got = {}
+        for k, lab, f in items:
+            if (k if k is not None else hash(round(f[1], 3))) % 2 != fold:
+                continue
+            if predict(sw, f) >= 0.5:
+                dirn = "left" if dr and predict(dr, f) >= 0.5 else "right"
+                if k is None:
+                    rest_fired += 1
+                elif k not in got:
+                    got[k] = dirn
+        for k, c in enumerate(cues):
+            if k % 2 != fold:
+                continue
+            r = res[c["cue"]]; r["cues"] += 1
+            if k in got:
+                if c["cue"] in ("left", "right"):
+                    r["hit" if got[k] == c["cue"] else "wrong_dir"] += 1
+                else:
+                    r["fired"] += 1
+    print(f"\n{'cue':8} {'cues':>5} {'right dir':>10} {'wrong dir':>10} {'false swipe':>12}")
+    for n, r in res.items():
+        print(f"{n:8} {r['cues']:>5} {r['hit']:>10} {r['wrong_dir']:>10} {r['fired']:>12}")
+    print(f"swipes counted between cues (rest): {rest_fired}")
+    if out:
+        json.dump({"min_sq": MIN_SQ, "grid": [GW, GH], "models": models}, open(out, "w"))
+        print("model written to", out)
+
+
 def main():
     d = json.load(open(sys.argv[1]))
     out = sys.argv[sys.argv.index("--out") + 1] if "--out" in sys.argv else None
     phases = [p[0] for p in d["phases"]]
     lk = looks(d)
     st = strokes(lk)
+    if d.get("prompted"):
+        return prompted(d, lk, st, out)
     items = [(s[0]["label"], s[0]["t"], feats(s)) for s in st]
     half = halves(items)
     secs = (lk[-1]["t"] - lk[0]["t"]) / 1000 if lk else 0
