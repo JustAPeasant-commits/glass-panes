@@ -175,7 +175,7 @@ $('t').style.color=s.go?'#7fd17f':'#fff';if(s.go&&!window._go){beep()}window._go
 const L=s.look;if(L&&L.pos>=0){$('m').style.left=(L.lo/10)+'%';$('m').style.width=Math.max(0.5,(L.hi-L.lo)/10)+'%';$('p').style.left=(L.pos/10)+'%'}else{$('m').style.width='0'}
 $('s').textContent=s.running?('looks recorded: '+s.n):(s.saved?('Saved: '+s.saved):'');
 const ev=$('ev');ev.textContent='';for(const e of s.events.slice().reverse()){const d=document.createElement('div');
-d.className=e.result==='swipe'?'ok':'no';d.textContent=(e.result==='swipe'?'COUNTED ':'rejected: '+e.result+'  ')+(e.dir>0?'→':'←')+'  travel '+e.travel+'/1000  '+e.dur_ms+' ms';ev.appendChild(d)}}catch(x){}
+d.className=e.result==='swipe'?'ok':'no';d.textContent=(e.result==='swipe'?'COUNTED ':'rejected: '+e.result+'  ')+((e.dir>0||e.dir==='right')?'→':'←')+'  travel '+e.travel+'/1000  '+e.dur_ms+' ms';ev.appendChild(d)}}catch(x){}
 setTimeout(tick,100)}tick();
 </script></body></html>"""
 

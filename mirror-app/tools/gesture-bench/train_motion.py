@@ -21,7 +21,7 @@ sys.path.insert(0, __import__("os").path.dirname(__file__))
 from train_gestures import train_lr, predict
 
 GW, GH = 32, 24
-MIN_SQ = 6
+MIN_SQ = 8
 
 
 def bits(hexmask):
@@ -72,6 +72,10 @@ def feats(s):
         early = sum(v[:third]) / third; late = sum(v[-third:]) / third
         f += [v[0], v[-1], v[-1] - v[0], max(v) - min(v), late - early,
               (v[min(n - 1, max(1, n // 2))] - v[0])]          # first half's travel: the swipe, before any return
+        # the fastest sweep, signed (per second, eased over two looks), and which extreme came first
+        vel = [(v[i + 2] - v[i]) / max(0.05, (s[i + 2]["t"] - s[i]["t"]) / 1000.0) for i in range(n - 2)] or [0.0]
+        fast = max(vel, key=abs)
+        f += [fast, max(vel), min(vel), (v.index(max(v)) - v.index(min(v))) / n]
     return f
 
 
@@ -132,8 +136,13 @@ def prompted(d, lk, st, out):
         print(f"{n:8} {r['cues']:>5} {r['hit']:>10} {r['wrong_dir']:>10} {r['fired']:>12}")
     print(f"swipes counted between cues (rest): {rest_fired}")
     if out:
-        json.dump({"min_sq": MIN_SQ, "grid": [GW, GH], "models": models}, open(out, "w"))
-        print("model written to", out)
+        # the model the app ships: trained on every stroke (the scores above are from the held-out halves)
+        sw = train_lr([f for _, _, f in items], [1 if lab in ("left", "right") else 0 for _, lab, _ in items])
+        lrs = [(f, lab) for _, lab, f in items if lab in ("left", "right")]
+        dr = train_lr([f for f, _ in lrs], [1 if lab == "left" else 0 for _, lab in lrs])
+        json.dump({"min_sq": MIN_SQ, "grid": [GW, GH], "trained_on": d.get("name"), "model": {"swipe": sw, "left": dr}},
+                  open(out, "w"))
+        print("app model (all strokes) written to", out)
 
 
 def main():

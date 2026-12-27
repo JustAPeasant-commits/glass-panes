@@ -671,6 +671,21 @@ class ControlService : Service() {
                         else { if (on != null) Research.set(this, on == "1"); reply(s, 200, "{\"ok\":true,\"on\":${Research.on}}") }
                     }
                     path == "/gesture/rich" -> reply(s, 200, Research.json(params(query)["from"]?.toLongOrNull() ?: 0L))
+                    path == "/gesture/engine" -> {
+                        // fork: use=model|rules (which swipe engine decides), pct=5..95 (how sure the model must be, default 50)
+                        val q = params(query)
+                        val use = q["use"]; val pct = q["pct"]?.toIntOrNull()
+                        if (use != null && use != "model" && use != "rules") reply(s, 400, "{\"ok\":false,\"error\":\"use must be model or rules\"}")
+                        else if (q["pct"] != null && (pct == null || pct !in 5..95)) reply(s, 400, "{\"ok\":false,\"error\":\"pct must be 5 to 95\"}")
+                        else {
+                            val ed = Kiosk.prefs(this).edit()
+                            if (use != null) ed.putString("swipe_engine", use)
+                            if (pct != null) ed.putInt("model_swipe_pct", pct)
+                            ed.apply()
+                            val p = Kiosk.prefs(this)
+                            reply(s, 200, "{\"ok\":true,\"use\":\"${p.getString("swipe_engine", "model")}\",\"pct\":${p.getInt("model_swipe_pct", 50)}}")
+                        }
+                    }
                     path == "/gesture/tune" -> {
                         // arms=0|1, hands=0|1, sensitivity=low|normal|high, rot=0|90|180|270 (how the camera picture is turned), mirror=0|1
                         val q = params(query)

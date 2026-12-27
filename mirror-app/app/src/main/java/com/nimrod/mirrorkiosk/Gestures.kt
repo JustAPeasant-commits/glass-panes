@@ -173,6 +173,20 @@ object Gestures {
         val (lo, hi, tall) = SwipeLogic.spread(look.minX, look.maxX, look.minY, look.maxY, rot) ?: Triple(pos, pos, false)
         val (upLo, upHi, wide) = SwipeLogic.spreadUp(look.minX, look.maxX, look.minY, look.maxY, rot) ?: Triple(up, up, false)
         keep(now, look.changed, pos, lo, hi, tall, up, upLo, upHi, wide, use, look.noise)
+        val p0 = Kiosk.prefs(ctx)
+        if (p0.getString("swipe_engine", "model") == "model") {
+            val mm = model(ctx)
+            if (mm != null) {
+                val v = mm.update(now, MotionModel.changed(before, grid, use, mask)) ?: return
+                val need = p0.getInt("model_swipe_pct", 50).coerceIn(5, 95) / 100.0
+                val said = if (v.swipe < need) "none" else "swipe"
+                val dirM = if (v.left >= 0.5) "left" else "right"
+                keepStroke("{\"t_ms\":${now and 0x7fffffff},\"detector\":\"model\",\"result\":\"$said\",\"dir\":\"$dirM\"," +
+                    "\"p_swipe\":${(v.swipe * 100).toInt()},\"p_left\":${(v.left * 100).toInt()},\"looks\":${v.looks},\"ms\":${v.ms}}")
+                if (said == "swipe") fire(ctx, dirM, now)
+                return
+            }
+        }
         val d = detector.update(now, look.changed, pos, lo, hi, tall, up, upLo, upHi, wide)
         val pose = PoseCheck.enabled(ctx)
         if (pose) {
@@ -186,7 +200,20 @@ object Gestures {
             keepStroke("{\"t_ms\":${now and 0x7fffffff},\"detector\":\"pose\",\"result\":\"${PoseCheck.lastVerdict}\",\"dir\":$d,\"shoulders\":${PoseCheck.lastShoulders}}")
             if (!ok) return
         }
-        val dir = direction(d, p.getBoolean("gesture_mirror", false))
+        fire(ctx, direction(d, p.getBoolean("gesture_mirror", false)), now)
+    }
+
+    /** The trained swipe engine (MotionModel), loaded once; null when it could not load. */
+    private var motionModel: MotionModel? = null
+    private var modelTried = false
+    private fun model(ctx: Context): MotionModel? {
+        if (!modelTried) { modelTried = true; motionModel = MotionModel.load(ctx) }
+        return motionModel
+    }
+
+    /** A swipe was recognised (by the rules or the model): [dir] is left, right, up or down as the person made it. */
+    private fun fire(ctx: Context, dir: String, now: Long) {
+        val p = Kiosk.prefs(ctx)
         val next = dir == "left" || dir == "up"
         val upDown = dir == "up" || dir == "down"
         val mode = upDown(ctx)
