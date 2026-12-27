@@ -11,7 +11,7 @@ Live, from the moment it starts (no Start needed):
 
 Record (press Record, or the R key): random cues, one at a time. Each cue waits for you: a swipe cue moves on as soon as the
 engine has judged your movement (or after 3 s), a still/hand cue after 2 s. Every cue shows what the engine made of it right away.
-Space pauses, Backspace throws away the last cue (if you fluffed it). About 2 minutes for 48 cues.
+Space pauses, Backspace throws away the last cue (if you fluffed it). About 3 minutes for 50 cues, including two 20 s rounds of just moving around.
 
 Saved to mirror-panes\recordings\<name>.json: every look, every research row (body points, motion mask, hand points), the cue list
 with its exact times and the engine's verdict for each, and the stroke log. The mirror key is read from Home Assistant's .storage
@@ -28,7 +28,9 @@ OUTDIR = os.path.join(WORKBENCH, "mirror-panes", "recordings")
 
 CUES = {"left": ("Swipe LEFT", "toward your left, once", 15), "right": ("Swipe RIGHT", "toward your right, once", 15),
         "emperor": ("Emperor sign", "forearm up beside your head, two fingers up, twist", 8),
-        "still": ("Stay still", "no gesture", 4), "decoy": ("Hands, no swipe", "wave, scratch your head, reach: anything but a swipe", 6)}
+        "still": ("Stay still", "no gesture", 4), "decoy": ("Hands, no swipe", "wave, scratch your head, reach: anything but a swipe", 6),
+        "move": ("Move around, NO swipes", "20 s: shift, step, stretch, gesture while talking, turn, walk a step: normal life", 2)}
+MOVE_S = 20.0        # a "move" cue lasts this long (lots of everyday movement the engine must not take for a swipe)
 READY_S = 0.7        # cue shown before GO
 SWIPE_MAX_S = 3.0    # a swipe cue moves on after the engine's verdict, or this long after GO
 HOLD_S = 2.0         # still / decoy / emperor cues last this long
@@ -175,6 +177,7 @@ def on_verdict(x):
         return
     if c.get("verdict") is None:
         c["verdict"] = {k: x.get(k) for k in ("result", "dir", "p_swipe", "p_left", "looks", "ms", "t_ms")}
+    c.setdefault("verdicts", []).append({k: x.get(k) for k in ("result", "dir", "p_swipe", "p_left", "looks", "ms", "t_ms")})
     if c["cue"] in ("left", "right") and x.get("result") == "swipe":
         finish_cue(now_ms())
 
@@ -189,7 +192,9 @@ def finish_cue(w):
         else:
             c["outcome"] = "missed"
     else:
-        c["outcome"] = "false_swipe" if v and v.get("result") == "swipe" else "ok"
+        n = sum(1 for x in c.get("verdicts", []) if x.get("result") == "swipe")
+        c["outcome"] = "false_swipe" if n else "ok"
+        c["false_swipes"] = n
     S.phase, S.phase_at, S.result = "result", time.time(), c["outcome"]
 
 
@@ -202,7 +207,7 @@ def step(w):
         S.cues[S.idx]["go_wall_ms"] = w
     elif S.phase == "go":
         c = S.cues[S.idx]
-        limit = SWIPE_MAX_S if c["cue"] in ("left", "right") else HOLD_S
+        limit = SWIPE_MAX_S if c["cue"] in ("left", "right") else MOVE_S if c["cue"] == "move" else HOLD_S
         if t - S.phase_at >= limit:
             finish_cue(w)
     elif S.phase == "result" and t - S.phase_at >= RESULT_S:
@@ -305,9 +310,9 @@ function draw(s){const Wc=cv.width,Hc=cv.height;g.fillStyle='#0b0b0b';g.fillRect
 async function tick(){try{const s=await (await fetch('/state')).json();last=s;draw(s);
  $('stats').textContent=(s.err?('mirror not answering: '+s.err+'  ·  '):'')+'brightness '+s.brightness+'/255  ·  camera '+s.looks_s+' looks/s  ·  body '+s.pose_s+' looks/s'+(s.pose_age>1500?'  ·  no body seen':'');
  const c=s.cue;if(s.rec&&c){$('cue').textContent=(s.phase==='go'?'GO: ':'')+c.title;$('cue').style.color=s.phase==='go'?'#7fd17f':'#fff';
-  $('hint').textContent=s.paused?'paused: press Space to go on':c.hint;$('barf').style.width=(100*s.idx/s.of)+'%';
+  $('hint').textContent=s.paused?'paused: press Space to go on':(c.hint+(s.left!=null?'  ('+Math.ceil(s.left)+' s)':''));$('barf').style.width=(100*s.idx/s.of)+'%';
   if(s.phase==='go'&&beeped!==s.idx){beep(880);beeped=s.idx}
-  const R={right:['Engine: right direction ✓','ok'],wrong_dir:['Engine: WRONG direction','bad'],missed:['Engine: missed it','bad'],ok:['Engine: no swipe ✓','ok'],false_swipe:['Engine: false swipe','bad']}[s.result]||['',''];
+  const R={right:['Engine: right direction ✓','ok'],wrong_dir:['Engine: WRONG direction','bad'],missed:['Engine: missed it','bad'],ok:['Engine: no swipe ✓','ok'],false_swipe:['Engine: false swipe'+(s.false_n>1?' x'+s.false_n:''),'bad']}[s.result]||['',''];
   $('res').textContent=R[0];$('res').className=R[1]}
  else{$('cue').textContent=s.phase==='done'?'Done':'Live view';$('cue').style.color='#fff';$('hint').textContent=s.saved?('Saved: '+s.saved):'Swipe to see the engine\'s verdicts. Press Record for a session (about 2 minutes).';$('res').textContent=''}
  const t=s.tally;$('tally').textContent=t?('So far: swipes right '+t.right+', wrong way '+t.wrong_dir+', missed '+t.missed+'  ·  non-swipe cues: ok '+t.ok+', false swipes '+t.false_swipe):'';
@@ -351,7 +356,8 @@ class H(BaseHTTPRequestHandler):
                         "verdicts": [{k: v.get(k) for k in ("result", "dir", "p_swipe", "p_left", "looks", "ms")} |
                                      {"ago": round((w - v.get("wall_ms", w)) / 1000, 1)} for v in S.verdicts],
                         "rec": S.rec, "paused": S.paused, "phase": S.phase, "cue": cue, "idx": max(0, S.idx), "of": len(S.cues),
-                        "result": S.result, "tally": tally, "saved": S.saved}
+                        "result": S.result, "tally": tally, "false_n": (S.cues[S.idx].get("false_swipes", 0) if S.rec and 0 <= S.idx < len(S.cues) else 0), "saved": S.saved,
+                        "left": (MOVE_S - (time.time() - S.phase_at)) if cue and cue["name"] == "move" and S.phase == "go" else None}
             return self.send(200, json.dumps(body), "application/json")
         self.send(404, "not found", "text/plain")
 

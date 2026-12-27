@@ -104,7 +104,7 @@ def prompted(d, lk, st, out):
         k = cue_of(s_[0]["t"])
         items.append((k, cues[k]["cue"] if k is not None else "rest", feats(s_)))
     print(f"strokes: {len(items)}, inside a cue window: {sum(1 for k, *_ in items if k is not None)}")
-    res = {n: {"cues": 0, "hit": 0, "wrong_dir": 0, "fired": 0} for n in ("left", "right", "emperor", "still", "decoy")}
+    res = {n: {"cues": 0, "hit": 0, "wrong_dir": 0, "fired": 0} for n in sorted({c["cue"] for c in cues})}
     rest_fired, models = 0, []
     for fold in (0, 1):
         tr = [(f, lab) for k, lab, f in items if (k if k is not None else hash(round(f[1], 3))) % 2 != fold]
@@ -120,6 +120,8 @@ def prompted(d, lk, st, out):
                 dirn = "left" if dr and predict(dr, f) >= 0.5 else "right"
                 if k is None:
                     rest_fired += 1
+                elif cues[k]["cue"] == "move":
+                    got[k] = got.get(k, 0) + 1 if isinstance(got.get(k, 0), int) else 1
                 elif k not in got:
                     got[k] = dirn
         for k, c in enumerate(cues):
@@ -130,8 +132,8 @@ def prompted(d, lk, st, out):
                 if c["cue"] in ("left", "right"):
                     r["hit" if got[k] == c["cue"] else "wrong_dir"] += 1
                 else:
-                    r["fired"] += 1
-    print(f"\n{'cue':8} {'cues':>5} {'right dir':>10} {'wrong dir':>10} {'false swipe':>12}")
+                    r["fired"] += got[k] if isinstance(got[k], int) else 1
+    print(f"\n{'cue':8} {'cues':>5} {'right dir':>10} {'wrong dir':>10} {'false swipes':>12}")
     for n, r in res.items():
         print(f"{n:8} {r['cues']:>5} {r['hit']:>10} {r['wrong_dir']:>10} {r['fired']:>12}")
     print(f"swipes counted between cues (rest): {rest_fired}")
