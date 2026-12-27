@@ -102,6 +102,7 @@ object HandCheck {
     private fun fill(nv21: ByteArray, w: Int, h: Int, rot: Int, crop: PoseLogic.Crop) {
         val (uw, uh) = PoseLogic.upright(w, h, rot)
         val step = crop.side / SIZE
+        val (lo, gain) = PoseLogic.levels(nv21, w, h, rot, crop, SIZE)
         input.rewind()
         for (j in 0 until SIZE) {
             val v = floor(crop.top + (j + 0.5f) * step).toInt()
@@ -109,11 +110,11 @@ object HandCheck {
                 val u = floor(crop.left + (i + 0.5f) * step).toInt()
                 if (u < 0 || v < 0 || u >= uw || v >= uh) { input.putFloat(0f); input.putFloat(0f); input.putFloat(0f); continue }
                 val (x, y) = PoseLogic.toCamera(u, v, w, h, rot)
-                val yy = (nv21[y * w + x].toInt() and 0xff) - 16
+                val yy = ((nv21[y * w + x].toInt() and 0xff) - lo) * gain
                 val uvAt = w * h + (y shr 1) * w + (x and 1.inv())
-                val vv = (nv21.getOrElse(uvAt) { -128 }.toInt() and 0xff) - 128
-                val cu = (nv21.getOrElse(uvAt + 1) { -128 }.toInt() and 0xff) - 128
-                val c = 1.164f * max(0, yy)
+                val vv = ((nv21.getOrElse(uvAt) { -128 }.toInt() and 0xff) - 128) * gain
+                val cu = ((nv21.getOrElse(uvAt + 1) { -128 }.toInt() and 0xff) - 128) * gain
+                val c = max(0f, yy)
                 input.putFloat(unit(c + 1.596f * vv)); input.putFloat(unit(c - 0.392f * cu - 0.813f * vv)); input.putFloat(unit(c + 2.017f * cu))
             }
         }

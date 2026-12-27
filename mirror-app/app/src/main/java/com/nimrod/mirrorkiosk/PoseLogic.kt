@@ -51,6 +51,7 @@ object PoseLogic {
         val (uw, uh) = upright(w, h, rot)
         val c = crop ?: fullCrop(uw, uh)
         val step = c.side / SIZE
+        val (lo, gain) = levels(nv21, w, h, rot, c, SIZE)
         var o = 0
         for (j in 0 until SIZE) {
             val v = floor(c.top + (j + 0.5f) * step).toInt()
@@ -58,16 +59,43 @@ object PoseLogic {
                 val u = floor(c.left + (i + 0.5f) * step).toInt()
                 if (u < 0 || v < 0 || u >= uw || v >= uh) { out[o++] = 0; out[o++] = 0; out[o++] = 0; continue }
                 val (x, y) = toCamera(u, v, w, h, rot)
-                val yy = (nv21[y * w + x].toInt() and 0xff) - 16
+                val yy = (((nv21[y * w + x].toInt() and 0xff) - lo) * gain).toInt()
                 val uvAt = w * h + (y shr 1) * w + (x and 1.inv())
-                val vv = (nv21.getOrElse(uvAt) { -128 }.toInt() and 0xff) - 128
-                val cu = (nv21.getOrElse(uvAt + 1) { -128 }.toInt() and 0xff) - 128
-                val c = 1.164 * max(0, yy)
+                val vv = (((nv21.getOrElse(uvAt) { -128 }.toInt() and 0xff) - 128) * gain).toInt()
+                val cu = (((nv21.getOrElse(uvAt + 1) { -128 }.toInt() and 0xff) - 128) * gain).toInt()
+                val c = max(0, yy).toDouble()
                 out[o++] = clamp(c + 1.596 * vv).toByte()
                 out[o++] = clamp(c - 0.392 * cu - 0.813 * vv).toByte()
                 out[o++] = clamp(c + 2.017 * cu).toByte()
             }
         }
+    }
+
+    /**
+     * Auto levels for a dim picture (fork, Dec 26: the Mirror's camera sees a lit room at about 10 of 255 through its glass). From a
+     * coarse pass over [c], the luma that 2 % of the square is darker than ([lo]) and the [gain] that stretches the 98 % point to full
+     * white, at most 8x. A picture that already fills the range gets lo 16, gain 1.164 (the usual video-range conversion).
+     */
+    fun levels(nv21: ByteArray, w: Int, h: Int, rot: Int, c: Crop, size: Int): Pair<Int, Float> {
+        val (uw, uh) = upright(w, h, rot)
+        val hist = IntArray(256)
+        var n = 0
+        val step = c.side / 32
+        for (j in 0 until 32) {
+            val v = floor(c.top + (j + 0.5f) * step).toInt()
+            if (v < 0 || v >= uh) continue
+            for (i in 0 until 32) {
+                val u = floor(c.left + (i + 0.5f) * step).toInt()
+                if (u < 0 || u >= uw) continue
+                val (x, y) = toCamera(u, v, w, h, rot)
+                hist[nv21[y * w + x].toInt() and 0xff]++; n++
+            }
+        }
+        if (n < 16) return 16 to 1.164f
+        fun pct(p: Float): Int { var acc = 0; val want = (n * p).toInt(); for (k in 0 until 256) { acc += hist[k]; if (acc > want) return k }; return 255 }
+        val lo = pct(0.02f); val hi = pct(0.98f)
+        val gain = (255f / max(8, hi - lo)).coerceIn(1.164f, 8f)
+        return (if (gain <= 1.164f) 16 else lo) to gain
     }
 
     private fun clamp(v: Double): Int = min(255, max(0, v.toInt()))
