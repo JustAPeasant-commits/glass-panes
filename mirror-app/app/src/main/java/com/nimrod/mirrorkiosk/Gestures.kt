@@ -177,12 +177,23 @@ object Gestures {
         if (p0.getString("swipe_engine", "model") == "model") {
             val mm = model(ctx)
             if (mm != null) {
-                val v = mm.update(now, MotionModel.changed(before, grid, use, mask)) ?: return
+                val on = MotionModel.changed(before, grid, use, mask)
+                // a third or more of the picture changing in one look is the room's light (a lamp, headlights, the screen itself
+                // changing pane), not an arm: whatever stroke was building is dropped (Dec 28: false swipes in a dark, empty room)
+                if (on.count { it } * 100 >= on.size * p0.getInt("model_light_pct", 30)) { mm.reset(); return }
+                // keep the body model looking while something moves, so a swipe can be checked against a real person
+                if (on.count { it } >= mm.minSq && !Research.on) PoseCheck.glance(ctx, y, w, h, rot)
+                val v = mm.update(now, on) ?: return
                 val need = p0.getInt("model_swipe_pct", 50).coerceIn(5, 95) / 100.0
-                val said = if (v.swipe < need) "none" else "swipe"
+                // nobody there (the body model found no shoulders in the last 2 s), or the screen just changed pane (its own light
+                // moving on the room): not a swipe, however sure the model is. Dec 28: panes changed in an empty room at night.
+                val person = PoseCheck.lastShoulders > 0 && now - PoseCheck.lastPoseMs < 2000
+                val settling = now - lastMs < p0.getInt("model_holdoff_ms", 2000)
+                val said = when { v.swipe < need -> "none"; !person -> "no_person"; settling -> "settling"; else -> "swipe" }
                 val dirM = if (v.left >= 0.5) "left" else "right"
                 keepStroke("{\"t_ms\":${now and 0x7fffffff},\"detector\":\"model\",\"result\":\"$said\",\"dir\":\"$dirM\"," +
-                    "\"p_swipe\":${(v.swipe * 100).toInt()},\"p_left\":${(v.left * 100).toInt()},\"looks\":${v.looks},\"ms\":${v.ms}}")
+                    "\"p_swipe\":${(v.swipe * 100).toInt()},\"p_left\":${(v.left * 100).toInt()},\"looks\":${v.looks},\"ms\":${v.ms}," +
+                    "\"shoulders\":${PoseCheck.lastShoulders},\"pose_age_ms\":${now - PoseCheck.lastPoseMs}}")
                 if (said == "swipe") fire(ctx, dirM, now)
                 return
             }

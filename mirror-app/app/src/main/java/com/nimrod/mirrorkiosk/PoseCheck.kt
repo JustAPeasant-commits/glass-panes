@@ -109,6 +109,13 @@ object PoseCheck {
         submit(nv21, w, h, rot, hands = ctx.applicationContext)
     }
 
+    /** Trained swipe engine: a whole-picture look whenever the worker is free, so a swipe can be checked against a person really
+     *  standing there (lastShoulders, lastPoseMs). No hand model. */
+    fun glance(ctx: Context, nv21: ByteArray, w: Int, h: Int, rot: Int) {
+        if (interp == null) { warm(ctx); return }
+        submit(nv21, w, h, rot)
+    }
+
     /** Let go of the model (the setting was switched off, or memory is short). */
     fun close() {
         synchronized(this) {
