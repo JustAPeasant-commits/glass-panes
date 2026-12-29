@@ -326,6 +326,29 @@ set_mirror_swipes:
     pose_check:
       selector:
         boolean:
+    engine:
+      selector:
+        select:
+          options:
+            - model
+            - rules
+    confidence:
+      selector:
+        number:
+          min: 5
+          max: 95
+          unit_of_measurement: "%"
+    min_light:
+      selector:
+        number:
+          min: 0
+          max: 255
+    person_check:
+      selector:
+        boolean:
+    research:
+      selector:
+        boolean:
 
 set_up_mirror_gestures:
   fields:

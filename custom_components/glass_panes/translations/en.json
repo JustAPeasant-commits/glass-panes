@@ -328,6 +328,26 @@
         "pose_check": {
           "name": "Check someone is standing there",
           "description": "A swipe counts only when the mirror finds a person standing close and in the middle (one look of a body-outline model, numbers only). Gesture setup measures where you stand and switches this on. Needs Mirror app 1.1."
+        },
+        "engine": {
+          "name": "Swipe engine",
+          "description": "Which engine decides a swipe: model (the trained one) or rules (the original motion rules). Fork app only."
+        },
+        "confidence": {
+          "name": "Model confidence",
+          "description": "How sure the trained model must be before a movement counts as a swipe, in per cent (5 to 95). Higher means fewer false swipes and more missed ones."
+        },
+        "min_light": {
+          "name": "Minimum picture brightness",
+          "description": "The trained model takes no swipes while the camera picture is darker than this (0 to 255, 0 = always on). The mirror's current brightness is shown in its swipe settings."
+        },
+        "person_check": {
+          "name": "Only with a person in view",
+          "description": "The trained model takes a swipe only when the body model saw someone's shoulders in the last 2 seconds."
+        },
+        "research": {
+          "name": "Research recorder",
+          "description": "Record motion and body points (numbers only, in the mirror's memory) for the gesture coach. Uses more of the mirror's processor while on."
         }
       }
     },

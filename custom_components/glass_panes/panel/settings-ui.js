@@ -1425,6 +1425,7 @@ class SettingsPage {
     // hand flicks went with Mirror app 1.1 (major movements only); an older app still has them
     if (Array.isArray(caps) && !caps.includes('gesture_zone')) box.append(flag('hands', 'Hand swipes', 'A quick flick of the hand at chest height.'));
     this._swipeZone(d, box, t, caps, busy, tune, flag);
+    this._swipeModel(box, t, caps, busy, tune, flag);
     const turns = { 0: '0°', 90: '90°', 180: '180°', 270: '270°' };
     const rot = h('select', { class: 'field', style: 'width:auto', 'aria-label': 'Camera turned', 'data-tune': 'rotation', disabled: busy,
       onChange: () => tune({ rotation: Number(rot.value) }, 'Camera turn saved') },
@@ -1460,6 +1461,36 @@ class SettingsPage {
     pick('transition', 'Pane change', 'Video, camera and dashboard panes always change at once.',
       { slide: 'Slide', fade: 'Fade', none: 'At once' }, t.transition || 'slide', String);
     box.append(flag('arrows', 'Swipe arrow', 'An arrow shows for a moment when a swipe is taken.'));
+  }
+
+  /** The fork's trained swipe engine (capability gesture_model): which engine decides, how sure it must be, the darkness cutoff,
+   *  the person check and the research recorder. Hidden on an app without it. */
+  _swipeModel(box, t, caps, busy, tune, flag) {
+    if (!Array.isArray(caps) || !caps.includes('gesture_model')) return;
+    const words = { model: 'Trained model', rules: 'Original rules' };
+    const eng = h('select', { class: 'field', style: 'width:auto', 'aria-label': 'Swipe engine', 'data-tune': 'engine', disabled: busy,
+      onChange: () => tune({ engine: eng.value }, 'Swipe engine: ' + words[eng.value].toLowerCase()) },
+      Object.entries(words).map(([v, w]) => h('option', { value: v, selected: (t.engine || 'model') === v, text: w })));
+    box.append(this._row('Swipe engine', eng, 'Which engine decides a swipe.'));
+    if ((t.engine || 'model') !== 'model') {
+      box.append(flag('research', 'Research recorder', 'Records motion and body points (numbers only) for the gesture coach. Uses more processor while on.'));
+      return;
+    }
+    const num = (key, label, lo, hi, hint) => {
+      const el = h('input', { type: 'number', class: 'field', style: 'width:6em', min: lo, max: hi, step: 1, value: t[key] ?? '', disabled: busy,
+        'aria-label': label, 'data-tune': key,
+        onChange: () => {
+          const v = Number(el.value);
+          if (!Number.isInteger(v) || v < lo || v > hi) { el.value = t[key] ?? ''; return; }
+          tune({ [key]: v }, label + ' ' + v);
+        } });
+      box.append(this._row(label, el, hint));
+    };
+    num('confidence', 'Model confidence (%)', 5, 95, 'How sure the model must be. Higher: fewer false swipes, more missed ones.');
+    num('min_light', 'Minimum brightness', 0, 255, 'No swipes while the camera picture is darker than this (0 = off).' +
+      (typeof t.brightness === 'number' && t.brightness >= 0 ? ' Right now: ' + t.brightness + '.' : ''));
+    box.append(flag('person_check', 'Only with a person in view', 'A swipe counts only if the body model saw someone in the last 2 seconds.'));
+    box.append(flag('research', 'Research recorder', 'Records motion and body points (numbers only) for the gesture coach. Uses more processor while on.'));
   }
 
   /** What the camera made of the sweeps it saw since the mirror app started: swipes, and near misses by reason. Numbers only. */

@@ -335,7 +335,7 @@ KIOSK_API = 1
 REQUIRED_CAPABILITIES = frozenset({"status", "reload", "log", "pair", "brightness"})
 KNOWN_CAPABILITIES = REQUIRED_CAPABILITIES | frozenset({
     "screen", "presence", "presence_screen", "presence_external", "presence_zone", "swipes", "video", "camera", "audio", "recovery", "display_fix", "rotation", "mic_test", "bluetooth_test",
-    "engine", "app_update", "esphome", "bluetooth_proxy", "voice", "wake_word", "custom_wake_word", "wake_chime", "front", "screen_capture", "cast", "gesture_tuning", "gesture_setup", "gesture_zone", "boot_screen", "button",
+    "engine", "app_update", "esphome", "bluetooth_proxy", "voice", "wake_word", "custom_wake_word", "wake_chime", "front", "screen_capture", "cast", "gesture_tuning", "gesture_setup", "gesture_zone", "gesture_model", "boot_screen", "button",
     "music_player", "page_address", "pair_again", "key_header", "events", "pane_fade"})
 PLATFORMS = ("android", "linux")
 _BOARD = re.compile(r"^[a-z0-9_.-]{1,40}\Z")
@@ -670,6 +670,16 @@ def shape_music(raw: Any) -> dict[str, Any] | None:
             "pairing_code": (clean_text(raw.get("pairing_code"), 32) or "").strip() or None}
 
 
+SWIPE_ENGINES = ("model", "rules")
+SWIPE_CONFIDENCE = (5, 95)
+SWIPE_MIN_LIGHT = (0, 255)
+
+
+def _ranged(value: Any, lo: int, hi: int) -> int | None:
+    n = _whole_number(value)
+    return n if n is not None and lo <= n <= hi else None
+
+
 def shape_gesture(raw: Any) -> dict[str, Any] | None:
     """The mirror's swipe counts and tuning (GET /gesture, and the `gesture` block of /status): known fields only, numbers only."""
     if not isinstance(raw, dict) or not isinstance(raw.get("swipes_on"), bool):
@@ -705,6 +715,14 @@ def shape_gesture(raw: Any) -> dict[str, Any] | None:
             # the pose check: on or off, and how wide gesture setup measured the shoulders (thousandths of the picture; 0 = never)
             "pose_check": _bool(tuning_raw.get("pose_check")),
             "pose_shoulders": count(tuning_raw.get("pose_shoulders")),
+            # the trained swipe engine (capability gesture_model, the fork): which engine decides, how sure it must be (per cent),
+            # the picture brightness below which it takes no swipes (of 255, 0 = off), the person check, the research recorder
+            "engine": tuning_raw.get("engine") if tuning_raw.get("engine") in SWIPE_ENGINES else None,
+            "confidence": _ranged(tuning_raw.get("confidence"), *SWIPE_CONFIDENCE),
+            "min_light": _ranged(tuning_raw.get("min_light"), *SWIPE_MIN_LIGHT),
+            "person_check": _bool(tuning_raw.get("person_check")),
+            "research": _bool(tuning_raw.get("research")),
+            "brightness": _ranged(tuning_raw.get("brightness"), 0, 255),
             # the swipe area the person marked in gesture setup (None = the Gesture zone width): where a sweep may begin, and its back edge
             "band_lo": count(tuning_raw.get("band_lo")), "band_hi": count(tuning_raw.get("band_hi")), "pose_far": count(tuning_raw.get("pose_far")),
             # fitted by gesture setup on this mirror (None = the built-in numbers)
@@ -934,6 +952,24 @@ def validate_gesture_tune(values: Any) -> tuple[dict[str, Any], list[str]]:
             out["transition"] = values["transition"]
         else:
             problems.append("transition must be none, fade or slide")
+    for key, arg in (("person_check", "person"), ("research", "research")):
+        if key in values:
+            if isinstance(values[key], bool):
+                out[arg] = 1 if values[key] else 0
+            else:
+                problems.append(f"{key} must be true or false")
+    if "engine" in values:
+        if values["engine"] in SWIPE_ENGINES:
+            out["engine"] = values["engine"]
+        else:
+            problems.append("engine must be model or rules")
+    for key, (lo, hi) in (("confidence", SWIPE_CONFIDENCE), ("min_light", SWIPE_MIN_LIGHT)):
+        if key in values:
+            v = values[key]
+            if isinstance(v, (int, float)) and not isinstance(v, bool) and lo <= v <= hi:
+                out[key] = int(v)
+            else:
+                problems.append(f"{key} must be {lo} to {hi}")
     if out.get("arms") == 0 and out.get("hands") == 0:
         problems.append("keep arm or hand swipes on (switch swipes off instead)")
     if not out and not problems:

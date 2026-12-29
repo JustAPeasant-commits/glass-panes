@@ -277,11 +277,13 @@ async def ws_mirror_swipe_panes(hass: HomeAssistant, connection, msg: dict[str, 
     schema_lib.Optional("mirrored"): bool, schema_lib.Optional("band"): int, schema_lib.Optional("close_only"): bool,
     schema_lib.Optional("up_down"): str, schema_lib.Optional("up_down_panes"): list, schema_lib.Optional("transition"): str,
     schema_lib.Optional("arrows"): bool, schema_lib.Optional("pose_check"): bool,
+    schema_lib.Optional("engine"): str, schema_lib.Optional("confidence"): int, schema_lib.Optional("min_light"): int,
+    schema_lib.Optional("person_check"): bool, schema_lib.Optional("research"): bool,
 })
 @websocket_api.async_response
 async def ws_mirror_gesture_tune(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     """Swipe tuning: arm and hand swipes on or off, sensitivity, how the mirror's camera picture is turned."""
-    values = {k: msg[k] for k in ("arms", "hands", "sensitivity", "rotation", "mirrored", "band", "close_only", "up_down", "up_down_panes", "transition", "arrows", "pose_check") if k in msg}
+    values = {k: msg[k] for k in ("arms", "hands", "sensitivity", "rotation", "mirrored", "band", "close_only", "up_down", "up_down_panes", "transition", "arrows", "pose_check", "engine", "confidence", "min_light", "person_check", "research") if k in msg}
     _send_mirror(connection, msg, *await _manager(hass).mirror_gesture_tune(msg["display_id"], values))
 
 

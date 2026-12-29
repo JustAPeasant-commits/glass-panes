@@ -13,7 +13,7 @@ object KioskContract {
     /** Every call this app answers (required ones included), in the contract's names. */
     val CAPABILITIES = listOf(
         "status", "reload", "log", "pair", "brightness",
-        "screen", "presence", "presence_screen", "presence_external", "presence_zone", "swipes", "gesture_tuning", "gesture_setup", "gesture_zone", "video", "camera", "audio", "recovery", "display_fix", "rotation", "mic_test", "bluetooth_test", "engine",
+        "screen", "presence", "presence_screen", "presence_external", "presence_zone", "swipes", "gesture_tuning", "gesture_setup", "gesture_zone", "gesture_model", "video", "camera", "audio", "recovery", "display_fix", "rotation", "mic_test", "bluetooth_test", "engine",
         "esphome", "bluetooth_proxy", "voice", "wake_word", "custom_wake_word", "front", "screen_capture", "cast", "boot_screen", "music_player", "page_address", "pair_again", "key_header", "events", "pane_fade",
     )
 

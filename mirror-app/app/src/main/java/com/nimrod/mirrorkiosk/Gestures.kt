@@ -173,27 +173,24 @@ object Gestures {
         val (lo, hi, tall) = SwipeLogic.spread(look.minX, look.maxX, look.minY, look.maxY, rot) ?: Triple(pos, pos, false)
         val (upLo, upHi, wide) = SwipeLogic.spreadUp(look.minX, look.maxX, look.minY, look.maxY, rot) ?: Triple(up, up, false)
         keep(now, look.changed, pos, lo, hi, tall, up, upLo, upHi, wide, use, look.noise)
-        val p0 = Kiosk.prefs(ctx)
-        if (p0.getString("swipe_engine", "model") == "model") {
+        if (engine(ctx) == "model") {
             val mm = model(ctx)
             if (mm != null) {
                 val on = MotionModel.changed(before, grid, use, mask)
-                // a third or more of the picture changing in one look is the room's light (a lamp, headlights, the screen itself
-                // changing pane), not an arm: whatever stroke was building is dropped (Dec 28: false swipes in a dark, empty room)
-                if (on.count { it } * 100 >= on.size * p0.getInt("model_light_pct", 30)) { mm.reset(); return }
                 // keep the body model looking while something moves, so a swipe can be checked against a real person
                 if (on.count { it } >= mm.minSq && !Research.on) PoseCheck.glance(ctx, y, w, h, rot)
                 val v = mm.update(now, on) ?: return
-                val need = p0.getInt("model_swipe_pct", 50).coerceIn(5, 95) / 100.0
-                // nobody there (the body model found no shoulders in the last 2 s), or the screen just changed pane (its own light
-                // moving on the room): not a swipe, however sure the model is. Dec 28: panes changed in an empty room at night.
-                val person = PoseCheck.lastShoulders > 0 && now - PoseCheck.lastPoseMs < 2000
-                val settling = now - lastMs < p0.getInt("model_holdoff_ms", 2000)
-                val said = when { v.swipe < need -> "none"; !person -> "no_person"; settling -> "settling"; else -> "swipe" }
+                val need = modelConfidence(ctx) / 100.0
+                // Dec 28: panes changed in a dark, empty room at night (picture brightness 6 of 255; camera grain and light changes
+                // looked like arms). Two checks, both settings: the picture must be bright enough to trust (min_light, of 255,
+                // 0 = off), and the body model must have seen someone's shoulders in the last 2 s (person_check).
+                val lit = Presence.brightness >= modelMinLight(ctx)
+                val person = !modelPersonCheck(ctx) || (PoseCheck.lastShoulders > 0 && now - PoseCheck.lastPoseMs < 2000)
+                val said = when { v.swipe < need -> "none"; !lit -> "too_dark"; !person -> "no_person"; else -> "swipe" }
                 val dirM = if (v.left >= 0.5) "left" else "right"
                 keepStroke("{\"t_ms\":${now and 0x7fffffff},\"detector\":\"model\",\"result\":\"$said\",\"dir\":\"$dirM\"," +
                     "\"p_swipe\":${(v.swipe * 100).toInt()},\"p_left\":${(v.left * 100).toInt()},\"looks\":${v.looks},\"ms\":${v.ms}," +
-                    "\"shoulders\":${PoseCheck.lastShoulders},\"pose_age_ms\":${now - PoseCheck.lastPoseMs}}")
+                    "\"brightness\":${Presence.brightness},\"shoulders\":${PoseCheck.lastShoulders},\"pose_age_ms\":${now - PoseCheck.lastPoseMs}}")
                 if (said == "swipe") fire(ctx, dirM, now)
                 return
             }
@@ -213,6 +210,15 @@ object Gestures {
         }
         fire(ctx, direction(d, p.getBoolean("gesture_mirror", false)), now)
     }
+
+    /** Fork settings for the trained engine (set through /gesture/tune, shown in Home Assistant's Glass Panes settings). */
+    const val ENGINE_DEFAULT = "model"
+    const val CONFIDENCE_DEFAULT = 50
+    const val MIN_LIGHT_DEFAULT = 20
+    fun engine(ctx: Context): String = Kiosk.prefs(ctx).getString("swipe_engine", ENGINE_DEFAULT).takeIf { it == "model" || it == "rules" } ?: ENGINE_DEFAULT
+    fun modelConfidence(ctx: Context): Int = Kiosk.prefs(ctx).getInt("model_swipe_pct", CONFIDENCE_DEFAULT).coerceIn(5, 95)
+    fun modelMinLight(ctx: Context): Int = Kiosk.prefs(ctx).getInt("model_min_light", MIN_LIGHT_DEFAULT).coerceIn(0, 255)
+    fun modelPersonCheck(ctx: Context): Boolean = Kiosk.prefs(ctx).getBoolean("model_person_check", true)
 
     /** The trained swipe engine (MotionModel), loaded once; null when it could not load. */
     private var motionModel: MotionModel? = null
@@ -386,7 +392,8 @@ object Gestures {
                     "\"arm_travel\":${t.armTravel},\"arm_ms\":${t.armMs},\"hand_travel\":${t.handTravel},\"hand_ms\":${t.handMs},\"up_travel\":${t.upTravel},\"up_ms\":${t.upMs}," +
                     "\"band\":${t.band},\"close_only\":${t.closeOnly},\"up_down\":\"${upDown(c)}\",\"up_down_panes\":[${ids(upDownPanes(c))}]," +
                     "\"transition\":\"${transition(c)}\",\"arrows\":${Kiosk.prefs(c).getBoolean("swipe_arrows", true)}," +
-                    "\"pose_check\":${PoseCheck.enabled(c)},\"pose_shoulders\":${PoseCheck.trained(c)}," +
+                    "\"pose_check\":${PoseCheck.enabled(c)},\"engine\":\"${engine(c)}\",\"confidence\":${modelConfidence(c)}," +
+                    "\"min_light\":${modelMinLight(c)},\"person_check\":${modelPersonCheck(c)},\"research\":${Research.on},\"brightness\":${Presence.brightness},\"pose_shoulders\":${PoseCheck.trained(c)}," +
                     "\"band_lo\":${t.bandLo},\"band_hi\":${t.bandHi},\"pose_far\":${Kiosk.prefs(c).getInt("pose_far_pm", 0)}}"
             } } ?: "\"tuning\":null") + ",\"pose\":" + PoseCheck.json(ctx) + ",\"setup\":" + GestureSetupScreen.json(ctx) + "}"
     }

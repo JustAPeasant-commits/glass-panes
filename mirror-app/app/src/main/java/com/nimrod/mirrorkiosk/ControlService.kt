@@ -86,6 +86,10 @@ import kotlin.concurrent.thread
  * Calls from the mirror itself (the page running inside this app) never need it.
  * It also holds a CPU wake lock so the board keeps listening even if the screen is dimmed.
  */
+/** /gesture/tune's keys: the upstream swipe tuning (Gestures.tune), and the fork's trained-engine settings (Gestures.engine etc.). */
+private val OLD_TUNE = listOf("arms", "hands", "sensitivity", "rot", "mirror", "band", "close", "updown", "updown_panes", "transition", "arrows", "pose")
+private val NEW_TUNE = listOf("engine", "confidence", "min_light", "person", "research")
+
 class ControlService : Service() {
 
     private var serverThread: Thread? = null
@@ -703,10 +707,29 @@ class ControlService : Service() {
                             q["updown"] != null && q["updown"] !in Gestures.UP_DOWN -> "updown must be off, event, panes or both"
                             q.containsKey("updown_panes") && Gestures.parsePanes(q["updown_panes"] ?: "") == null -> "updown_panes must be up to 30 pane ids (a-z, 0-9, _), comma separated"
                             q["transition"] != null && q["transition"] !in Gestures.TRANSITIONS -> "transition must be none, fade or slide"
-                            listOf("arms", "hands", "sensitivity", "rot", "mirror", "band", "close", "updown", "updown_panes", "transition", "arrows", "pose").none { q.containsKey(it) } ->
-                                "give arms, hands, sensitivity, rot, mirror, band, close, updown, updown_panes, transition, arrows or pose"
-                            else -> Gestures.tune(this, Gestures.Change(flag("arms"), flag("hands"), q["sensitivity"], rot, flag("mirror"),
-                                q["band"]?.toIntOrNull(), flag("close"), q["updown"], q["updown_panes"]?.let { Gestures.parsePanes(it) }, q["transition"], flag("arrows"), flag("pose")))
+                            // fork, the trained engine: engine=model|rules, confidence=5..95 (per cent sure), min_light=0..255 (picture
+                            // brightness below which the model takes no swipes; 0 = off), person=0|1 (only with shoulders seen in the last 2 s)
+                            q["engine"] != null && q["engine"] != "model" && q["engine"] != "rules" -> "engine must be model or rules"
+                            q["confidence"] != null && q["confidence"]?.toIntOrNull() !in 5..95 -> "confidence must be 5 to 95"
+                            q["min_light"] != null && q["min_light"]?.toIntOrNull() !in 0..255 -> "min_light must be 0 to 255"
+                            q["person"] != null && flag("person") == null -> "person must be 0 or 1"
+                            q["research"] != null && flag("research") == null -> "research must be 0 or 1"
+                            (OLD_TUNE + NEW_TUNE).none { q.containsKey(it) } ->
+                                "give arms, hands, sensitivity, rot, mirror, band, close, updown, updown_panes, transition, arrows, pose, engine, confidence, min_light, person or research"
+                            else -> {
+                                if (NEW_TUNE.any { q.containsKey(it) }) {
+                                    val ed = Kiosk.prefs(this).edit()
+                                    q["engine"]?.let { ed.putString("swipe_engine", it) }
+                                    q["confidence"]?.toIntOrNull()?.let { ed.putInt("model_swipe_pct", it) }
+                                    q["min_light"]?.toIntOrNull()?.let { ed.putInt("model_min_light", it) }
+                                    flag("person")?.let { ed.putBoolean("model_person_check", it) }
+                                    ed.commit()
+                                    flag("research")?.let { Research.set(this, it) }
+                                }
+                                if (OLD_TUNE.none { q.containsKey(it) }) null
+                                else Gestures.tune(this, Gestures.Change(flag("arms"), flag("hands"), q["sensitivity"], rot, flag("mirror"),
+                                    q["band"]?.toIntOrNull(), flag("close"), q["updown"], q["updown_panes"]?.let { Gestures.parsePanes(it) }, q["transition"], flag("arrows"), flag("pose")))
+                            }
                         }
                         if (problem != null) reply(s, 400, "{\"ok\":false,\"error\":\"" + problem + "\"}")
                         else reply(s, 200, Gestures.json(this))
